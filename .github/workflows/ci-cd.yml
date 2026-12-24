@@ -164,7 +164,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=frontend
 
       - name: Trivy scan — backend image (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cloudops-backend:${{ steps.meta.outputs.image_tag }}
           format: "table"
@@ -174,7 +174,7 @@ jobs:
           severity: "HIGH,CRITICAL"
 
       - name: Trivy scan — frontend image (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cloudops-frontend:${{ steps.meta.outputs.image_tag }}
           format: "table"
