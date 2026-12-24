@@ -1,0 +1,94 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cloudops-platform-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: cloudops.application
+      rules:
+        - alert: CloudOpsBackendDown
+          expr: up{job=~".*backend.*"} == 0
+          for: 1m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "CloudOps backend target is down"
+            description: "Prometheus cannot scrape {{ $labels.instance }} for over 1 minute."
+
+        - alert: CloudOpsHighErrorRate5xx
+          expr: |
+            (
+              sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+              /
+              clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+            ) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High HTTP 5xx error rate (>5%)"
+            description: "Error ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+        - alert: CloudOpsHighLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+          for: 3m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High p95 API latency (>500ms)"
+            description: "p95 latency reached {{ $value | humanizeDuration }}."
+
+    - name: cloudops.infrastructure
+      rules:
+        - alert: CloudOpsPodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"cloudops-.*"}[15m]) > 3
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Pod {{ $labels.pod }} is restarting frequently"
+            description: "Container {{ $labels.container }} restarted more than 3 times in 15m."
+
+        - alert: CloudOpsHighCPUUsage
+          expr: |
+            sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~"cloudops-.*", container!=""}[5m]))
+            /
+            sum by (pod) (kube_pod_container_resource_limits{namespace=~"cloudops-.*", resource="cpu"}) > 0.85
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High CPU usage on pod {{ $labels.pod }}"
+            description: "Pod CPU usage exceeds 85% of configured limit."
+
+        - alert: CloudOpsHighMemoryUsage
+          expr: |
+            sum by (pod) (container_memory_working_set_bytes{namespace=~"cloudops-.*", container!=""})
+            /
+            sum by (pod) (kube_pod_container_resource_limits{namespace=~"cloudops-.*", resource="memory"}) > 0.85
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High memory usage on pod {{ $labels.pod }}"
+            description: "Pod memory usage exceeds 85% of configured limit (OOMKill risk)."
+
+        - alert: CloudOpsNodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Kubernetes node {{ $labels.node }} is NotReady"
+            description: "Node has reported Ready=false for more than 2 minutes."

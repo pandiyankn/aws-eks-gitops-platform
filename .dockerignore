@@ -1,0 +1,25 @@
+# Root Docker build context ignore rules (used by docker/frontend.Dockerfile)
+.git/
+.github/
+.venv/
+**/__pycache__/
+**/.venv/
+**/.pytest_cache/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.env
+.env.*
+*.pem
+*.key
+*.log
+terraform/
+kubernetes/
+helm/
+argocd/
+monitoring/
+scripts/
+docs/
+application/backend/
+README.md

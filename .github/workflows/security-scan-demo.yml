@@ -1,0 +1,32 @@
+# ==============================================================================
+# Deliberate Trivy Failure-Gate Demo (Phase 10 Test Scenario #11)
+# Manually run via Actions tab to prove the CI gate blocks vulnerable images.
+# ==============================================================================
+
+name: Security Scan Failure Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_image:
+        description: "Known older image to demonstrate Trivy blocking exit code 1"
+        required: false
+        default: "python:3.9.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-block-demo:
+    name: Verify Trivy Fails on HIGH/CRITICAL CVEs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Trivy scan expecting failure gate
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: ${{ inputs.test_image }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: "HIGH,CRITICAL"

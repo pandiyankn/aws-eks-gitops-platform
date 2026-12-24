@@ -1,0 +1,38 @@
+# Copy this file to `terraform.tfvars` (never committed to Git).
+# Fill in your own AWS region, CLI profile, IP CIDR, and GitHub repo details.
+
+aws_region  = "us-east-1" # Or "ap-south-1" (Mumbai) with matching AZs below
+aws_profile = ""          # Optional: e.g. "devops-lab"
+
+project_name = "cloudops-gitops"
+environment  = "dev"
+
+vpc_cidr             = "10.0.0.0/16"
+availability_zones   = ["us-east-1a", "us-east-1b"]
+public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+private_subnet_cidrs = ["10.0.10.0/24", "10.0.20.0/24"]
+
+# --- Cost Control Switch ---
+# false -> ~$0.21/hr (~$0.63 per 3-hr lab). Nodes launch in public subnets (no NAT GW).
+# true  -> ~$0.26/hr (1 NAT GW, private worker nodes - recommended for realistic prod setup).
+enable_nat_gateway = false
+single_nat_gateway = true
+
+kubernetes_version  = "1.31"
+node_instance_types = ["t3.medium"]
+node_capacity_type  = "ON_DEMAND" # Or "SPOT" to save ~60-70% in lab sessions
+node_desired_size   = 2
+node_min_size       = 1
+node_max_size       = 4
+
+# Strongly recommended: replace with your own public IP /32 (e.g., ["203.0.113.10/32"])
+public_access_cidrs = ["0.0.0.0/0"]
+
+log_retention_days = 7
+ecr_force_delete   = true
+
+# --- GitHub Actions OIDC (Phase 6) ---
+enable_github_oidc = false
+github_org         = "pandiyankn"
+github_repo        = "aws-eks-gitops-platform"
+github_branch      = "main"

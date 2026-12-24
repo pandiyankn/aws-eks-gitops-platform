@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudOps GitOps Platform</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <span class="eyebrow">AWS EKS &bull; GitOps &bull; CI/CD</span>
+        <h1>CloudOps Task Platform</h1>
+        <p class="subtitle">Sample microservices dashboard demonstrating containerization, probes, autoscaling, and observability.</p>
+      </div>
+      <div id="status-badge" class="badge badge-loading">Checking API...</div>
+    </header>
+
+    <section class="metrics-grid" aria-label="Runtime metadata">
+      <div class="card stat-card">
+        <span class="stat-label">Service</span>
+        <strong id="meta-service">—</strong>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Version</span>
+        <strong id="meta-version">—</strong>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Environment</span>
+        <strong id="meta-env">—</strong>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Pod / Hostname</span>
+        <strong id="meta-host">—</strong>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Uptime</span>
+        <strong id="meta-uptime">—</strong>
+      </div>
+    </section>
+
+    <section class="card actions-bar">
+      <button id="refresh-btn" class="btn btn-secondary" type="button">Refresh Status &amp; Tasks</button>
+      <a id="metrics-link" class="btn btn-ghost" href="/metrics" target="_blank" rel="noopener noreferrer">View /metrics</a>
+      <a id="docs-link" class="btn btn-ghost" href="/docs" target="_blank" rel="noopener noreferrer">API Docs</a>
+    </section>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <main class="main-grid">
+      <section class="card">
+        <h2>Add Deployment Task</h2>
+        <form id="task-form" class="task-form">
+          <label for="title-input">Title</label>
+          <input id="title-input" name="title" type="text" maxlength="120" required placeholder="e.g., Roll out v1.1.0 via Argo CD" />
+
+          <label for="desc-input">Description</label>
+          <textarea id="desc-input" name="description" rows="2" maxlength="500" placeholder="Optional runbook note..."></textarea>
+
+          <label for="category-input">Category</label>
+          <select id="category-input" name="category">
+            <option value="devops">DevOps</option>
+            <option value="docker">Docker</option>
+            <option value="terraform">Terraform</option>
+            <option value="kubernetes">Kubernetes</option>
+            <option value="gitops">GitOps</option>
+            <option value="security">Security</option>
+            <option value="monitoring">Monitoring</option>
+          </select>
+
+          <button class="btn btn-primary" type="submit">Create Task</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2>Platform Tasks</h2>
+          <span id="task-count" class="pill">0 tasks</span>
+        </div>
+        <ul id="task-list" class="task-list"></ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Observability ready: <code>/health</code> &bull; <code>/ready</code> &bull; <code>/metrics</code></span>
+    </footer>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

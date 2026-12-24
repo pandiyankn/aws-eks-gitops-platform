@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cloudops-platform
+  namespace: argocd
+spec:
+  description: "Restricted GitOps project for CloudOps EKS microservices and observability"
+  sourceRepos:
+    - "https://github.com/pandiyankn/aws-eks-gitops-platform.git"
+    - "https://prometheus-community.github.io/helm-charts"
+  destinations:
+    - namespace: "cloudops-dev"
+      server: "https://kubernetes.default.svc"
+    - namespace: "cloudops-prod"
+      server: "https://kubernetes.default.svc"
+    - namespace: "monitoring"
+      server: "https://kubernetes.default.svc"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: "rbac.authorization.k8s.io"
+      kind: ClusterRole
+    - group: "rbac.authorization.k8s.io"
+      kind: ClusterRoleBinding
+    - group: "apiextensions.k8s.io"
+      kind: CustomResourceDefinition
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  orphanedResources:
+    warn: true

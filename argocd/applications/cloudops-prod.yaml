@@ -1,0 +1,27 @@
+# Production uses MANUAL synchronization (no automated sync) as an approval gate.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudops-prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: cloudops-platform
+  source:
+    repoURL: "https://github.com/pandiyankn/aws-eks-gitops-platform.git"
+    targetRevision: main
+    path: helm/platform-app
+    helm:
+      releaseName: cloudops-prod
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: cloudops-prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true

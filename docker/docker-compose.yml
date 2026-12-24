@@ -1,0 +1,82 @@
+# ==============================================================================
+# Local development stack (backend + unprivileged Nginx frontend)
+# Run from repo root:
+#   docker compose -f docker/docker-compose.yml up --build
+# ==============================================================================
+
+services:
+  backend:
+    build:
+      context: ../application/backend
+      dockerfile: ../../docker/backend.Dockerfile
+      args:
+        APP_VERSION: "${APP_VERSION:-1.0.0-local}"
+    image: cloudops-backend:${APP_VERSION:-1.0.0-local}
+    container_name: cloudops-backend
+    environment:
+      APP_NAME: cloudops-backend
+      APP_VERSION: "${APP_VERSION:-1.0.0-local}"
+      ENVIRONMENT: local-compose
+      LOG_LEVEL: INFO
+      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      ENABLE_STRESS_ENDPOINT: "${ENABLE_STRESS_ENDPOINT:-false}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.50"
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - cloudops-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        APP_VERSION: "${APP_VERSION:-1.0.0-local}"
+    image: cloudops-frontend:${APP_VERSION:-1.0.0-local}
+    container_name: cloudops-frontend
+    environment:
+      BACKEND_UPSTREAM: http://backend:8000
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.25"
+    mem_limit: 128m
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - cloudops-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+networks:
+  cloudops-net:
+    driver: bridge

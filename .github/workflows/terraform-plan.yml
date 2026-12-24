@@ -1,0 +1,39 @@
+# ==============================================================================
+# Terraform Format & Validation Pipeline (No cloud mutations!)
+# Runs `terraform fmt -check` and `terraform validate` on PRs touching terraform/.
+# ==============================================================================
+
+name: Terraform Validate
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-plan.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Format & Validate Modules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check formatting recursively
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Validate dev environment (offline, no backend)
+        working-directory: terraform/environments/dev
+        run: |
+          terraform init -backend=false
+          terraform validate

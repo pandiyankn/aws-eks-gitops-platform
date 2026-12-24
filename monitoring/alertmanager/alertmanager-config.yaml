@@ -1,0 +1,22 @@
+# TEMPLATE ONLY — Never commit real Slack webhook URLs or SMTP passwords!
+# Store real credentials in AWS Secrets Manager / Kubernetes Secret.
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ["alertname", "severity", "namespace"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: "default-null"
+  routes:
+    - match:
+        severity: critical
+      receiver: "slack-critical-placeholder"
+
+receivers:
+  - name: "default-null"
+  - name: "slack-critical-placeholder"
+    webhook_configs:
+      - url: "http://127.0.0.1:9099/replace-with-real-webhook-secret"
+        send_resolved: true

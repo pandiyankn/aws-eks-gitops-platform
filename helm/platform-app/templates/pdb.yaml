@@ -1,0 +1,31 @@
+{{- if .Values.backend.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "platform-app.fullname" . }}-backend-pdb
+  namespace: {{ include "platform-app.namespace" . }}
+  labels:
+    {{- include "platform-app.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.backend.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+      app.kubernetes.io/part-of: {{ include "platform-app.fullname" . }}
+{{- end }}
+---
+{{- if .Values.frontend.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "platform-app.fullname" . }}-frontend-pdb
+  namespace: {{ include "platform-app.namespace" . }}
+  labels:
+    {{- include "platform-app.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.frontend.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+      app.kubernetes.io/part-of: {{ include "platform-app.fullname" . }}
+{{- end }}

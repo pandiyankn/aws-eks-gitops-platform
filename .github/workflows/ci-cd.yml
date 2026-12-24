@@ -1,0 +1,273 @@
+# ==============================================================================
+# Main CI/CD Pipeline (GitHub Actions + OIDC + Trivy + Amazon ECR + GitOps)
+#
+# Security highlights:
+#   - Uses GitHub OIDC short-lived tokens (NO static AWS_ACCESS_KEY_ID secrets!)
+#   - Minimal default permissions (`contents: read`)
+#   - Fails pipeline on HIGH/CRITICAL container vulnerabilities via Trivy
+#   - Commits updated image tag to Helm values with `[skip ci]` (no infinite loop)
+#
+# Required GitHub Repository Variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   - AWS_REGION        (e.g., us-east-1)
+#   - AWS_ROLE_ARN      (output `github_actions_role_arn` from Terraform)
+#   - ECR_PROJECT_NAME  (default: cloudops-gitops)
+# ==============================================================================
+
+name: CI-CD GitOps Pipeline
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "application/**"
+      - "docker/**"
+      - ".github/workflows/ci-cd.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "application/**"
+      - "docker/**"
+      - "helm/**"
+      - "kubernetes/**"
+      - ".github/workflows/ci-cd.yml"
+  workflow_dispatch:
+    inputs:
+      deploy_tag:
+        description: "Optional custom immutable tag (defaults to sha-<short>)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  ECR_PROJECT_NAME: ${{ vars.ECR_PROJECT_NAME || 'cloudops-gitops' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+jobs:
+  test-and-lint:
+    name: Test, Lint & Validate Code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: "application/backend/requirements-dev.txt"
+
+      - name: Install backend dependencies
+        working-directory: application/backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run Ruff linter
+        working-directory: application/backend
+        run: ruff check app tests
+
+      - name: Run pytest automated unit tests
+        working-directory: application/backend
+        run: pytest -v --junitxml=../../test-results.xml
+
+      - name: Setup Node.js for frontend syntax check
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate frontend JavaScript syntax
+        run: |
+          node --check application/frontend/public/config.js
+          node --check application/frontend/public/app.js
+
+      - name: Validate Helm chart & YAML manifests
+        run: |
+          python -c "
+          import pathlib, yaml
+          for folder in ['kubernetes', 'argocd', 'monitoring', 'helm']:
+              for p in pathlib.Path(folder).rglob('*.y*ml'):
+                  if 'templates' in p.parts:
+                      continue
+                  list(yaml.safe_load_all(p.read_text(encoding='utf-8')))
+          print('All non-template YAML manifests parsed cleanly.')
+          "
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-pytest-results
+          path: test-results.xml
+          retention-days: 7
+
+  build-scan-push:
+    name: Build, Trivy Scan & Push to ECR
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Required for GitHub OIDC JWT token exchange
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      ecr_registry: ${{ steps.ecr-login.outputs.registry }}
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Compute immutable image tag
+        id: meta
+        run: |
+          if [[ -n "${{ inputs.deploy_tag }}" ]]; then
+            TAG="${{ inputs.deploy_tag }}"
+          else
+            SHORT_SHA=$(git rev-parse --short=7 HEAD)
+            TAG="sha-${SHORT_SHA}"
+          fi
+          echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Using image tag: ${TAG}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image (local load for Trivy scan)
+        uses: docker/build-push-action@v6
+        with:
+          context: application/backend
+          file: docker/backend.Dockerfile
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.image_tag }}
+          tags: cloudops-backend:${{ steps.meta.outputs.image_tag }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image (local load for Trivy scan)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/frontend.Dockerfile
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.image_tag }}
+          tags: cloudops-frontend:${{ steps.meta.outputs.image_tag }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Trivy scan — backend image (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: cloudops-backend:${{ steps.meta.outputs.image_tag }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Trivy scan — frontend image (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: cloudops-frontend:${{ steps.meta.outputs.image_tag }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Authenticate to AWS via GitHub OIDC (no static keys!)
+        if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-eks-gitops-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr-login
+        if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push images to Amazon ECR
+        if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+        run: |
+          REGISTRY="${{ steps.ecr-login.outputs.registry }}"
+          TAG="${{ steps.meta.outputs.image_tag }}"
+          BACKEND_ECR="${REGISTRY}/${ECR_PROJECT_NAME}/backend:${TAG}"
+          FRONTEND_ECR="${REGISTRY}/${ECR_PROJECT_NAME}/frontend:${TAG}"
+
+          docker tag "cloudops-backend:${TAG}" "${BACKEND_ECR}"
+          docker tag "cloudops-frontend:${TAG}" "${FRONTEND_ECR}"
+          docker push "${BACKEND_ECR}"
+          docker push "${FRONTEND_ECR}"
+
+          echo "Pushed ${BACKEND_ECR}"
+          echo "Pushed ${FRONTEND_ECR}"
+
+      - name: Skip ECR push notice (unconfigured AWS_ROLE_ARN or PR)
+        if: github.event_name == 'pull_request' || vars.AWS_ROLE_ARN == ''
+        run: |
+          echo "ECR push skipped (pull_request event or vars.AWS_ROLE_ARN not configured yet)."
+
+  update-gitops:
+    name: Update GitOps Helm Values (Triggers Argo CD)
+    needs: build-scan-push
+    if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Update backend & frontend image tags in values-dev.yaml
+        env:
+          IMAGE_TAG: ${{ needs.build-scan-push.outputs.image_tag }}
+          ECR_REGISTRY: ${{ needs.build-scan-push.outputs.ecr_registry }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, re
+
+          values_file = pathlib.Path("helm/platform-app/values-dev.yaml")
+          content = values_file.read_text(encoding="utf-8")
+          tag = os.environ["IMAGE_TAG"]
+          registry = os.environ["ECR_REGISTRY"]
+          project = os.environ.get("ECR_PROJECT_NAME", "cloudops-gitops")
+
+          content = re.sub(
+              r'(backend:\s*\n(?:\s+.*\n)*?\s+repository:\s*).+',
+              rf'\g<1>{registry}/{project}/backend',
+              content,
+          )
+          content = re.sub(
+              r'(frontend:\s*\n(?:\s+.*\n)*?\s+repository:\s*).+',
+              rf'\g<1>{registry}/{project}/frontend',
+              content,
+          )
+          content = re.sub(r'(tag:\s*)"[^"]*"', rf'\g<1>"{tag}"', content)
+
+          values_file.write_text(content, encoding="utf-8")
+          print(f"Updated {values_file} to tag {tag}")
+          PY
+
+      - name: Commit and push GitOps change ([skip ci])
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "No GitOps manifest changes detected."
+            exit 0
+          fi
+          git add helm/platform-app/values-dev.yaml
+          git commit -m "chore(gitops): deploy dev image ${{ needs.build-scan-push.outputs.image_tag }} [skip ci]"
+          git push origin main

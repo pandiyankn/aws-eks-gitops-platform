@@ -1,0 +1,32 @@
+# Dev environment overrides (updated automatically by GitHub Actions CI/CD)
+namespace:
+  create: true
+  name: cloudops-dev
+
+backend:
+  replicaCount: 2
+  image:
+    repository: "YOUR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/cloudops-gitops/backend"
+    tag: "1.0.0"
+  env:
+    ENVIRONMENT: "dev"
+    LOG_LEVEL: "DEBUG"
+    # Set "true" only when running Phase 10 HPA CPU autoscaling demo
+    ENABLE_STRESS_ENDPOINT: "false"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 60
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: "YOUR_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/cloudops-gitops/frontend"
+    tag: "1.0.0"
+
+ingress:
+  enabled: false
+
+serviceMonitor:
+  enabled: true

@@ -1,0 +1,8 @@
+CloudOps platform-app has been deployed to namespace "{{ include "platform-app.namespace" . }}"!
+
+Verify rollout:
+  kubectl -n {{ include "platform-app.namespace" . }} get pods,svc,hpa
+
+Access locally (secure default when Ingress is disabled):
+  kubectl -n {{ include "platform-app.namespace" . }} port-forward svc/{{ include "platform-app.fullname" . }}-frontend 8080:{{ .Values.frontend.service.port }}
+  Open http://127.0.0.1:8080
