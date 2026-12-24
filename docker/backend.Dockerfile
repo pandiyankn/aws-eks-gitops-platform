@@ -17,7 +17,9 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --upgrade pip \
+    && pip install -r requirements.txt \
+    && rm -rf /opt/venv/lib/python*/site-packages/pip* /opt/venv/lib/python*/site-packages/setuptools* /opt/venv/lib/python*/site-packages/wheel* /opt/venv/bin/pip* /opt/venv/bin/wheel*
 
 # --- Stage 2: Minimal hardened runtime image ---
 FROM python:3.13-slim AS runtime
@@ -39,10 +41,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT="8000" \
     ENABLE_STRESS_ENDPOINT="false"
 
-# Patch base OS packages and create a dedicated non-root user (UID/GID 10001)
+# Patch base OS packages, remove unneeded runtime pip/vendor packages (eliminates
+# pip/_vendor CVEs such as urllib3), and create a non-root user (UID/GID 10001)
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/python*/site-packages/pip* /usr/local/lib/python*/site-packages/wheel* /usr/local/lib/python*/site-packages/setuptools* /usr/local/bin/pip* /usr/local/bin/wheel* \
     && groupadd --system --gid 10001 appgroup \
     && useradd --system --uid 10001 --gid appgroup --no-create-home --shell /usr/sbin/nologin appuser
 
